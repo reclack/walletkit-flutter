@@ -1,0 +1,19 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    # The wallet SDKs this package wraps import package:flutter/material.dart,
+    # and the two Material libraries are separate implementations: mixing them
+    # breaks the picker's MaterialLocalizations lookup. Remove once they move.
+    deprecated_member_use: ignore
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**
+
+# Additional information about this file can be found at
+# https://dart.dev/guides/language/analysis-options

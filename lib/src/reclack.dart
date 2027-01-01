@@ -21,6 +21,7 @@ class Reclack {
     String checkoutOrigin = defaultCheckoutOrigin,
     Dio? dio,
     String? appName,
+    String? deviceName,
     AuthHeaders? headers,
   }) : _publicKey = publicKey?.trim() {
     // Caught here rather than at the API, because by then it has already
@@ -40,6 +41,7 @@ class Reclack {
       baseUrl: apiUrl,
       dio: dio,
       appName: appName,
+      deviceName: deviceName,
       headers: headers,
     );
     checkout = CheckoutApi(

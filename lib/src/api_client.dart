@@ -20,6 +20,7 @@ class ReclackClient {
     String baseUrl = 'https://api.reclack.com',
     Dio? dio,
     String? appName,
+    String? deviceName,
     this.headers,
     Duration timeout = const Duration(seconds: 20),
   }) : _dio =
@@ -36,6 +37,12 @@ class ReclackClient {
                validateStatus: (s) => s != null && s < 500,
              ),
            ) {
+    if (deviceName != null && deviceName.isNotEmpty) {
+      // What the session list calls this phone. Sent rather than derived
+      // from the user agent, which on a phone says the HTTP library's name
+      // and nothing a person would recognise.
+      _dio.options.headers['Reclack-Device'] = deviceName;
+    }
     if (appName != null && appName.isNotEmpty) {
       _dio.options.headers['Reclack-Client'] = appName;
     }
@@ -100,10 +107,7 @@ class ReclackClient {
         path,
         data: body,
         queryParameters: query,
-        options: Options(
-          method: method,
-          headers: extra.isEmpty ? null : extra,
-        ),
+        options: Options(method: method, headers: extra.isEmpty ? null : extra),
       );
     } on DioException catch (e) {
       throw WalletKitException(

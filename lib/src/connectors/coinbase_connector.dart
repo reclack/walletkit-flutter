@@ -7,6 +7,7 @@ import 'package:coinbase_wallet_sdk/coinbase_wallet_sdk.dart';
 import 'package:coinbase_wallet_sdk/configuration.dart';
 import 'package:coinbase_wallet_sdk/request.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 import '../connect_request.dart';
 import '../errors.dart';
@@ -51,7 +52,6 @@ class CoinbaseWalletConnector implements WalletConnector {
   final _connections = StreamController<WalletConnection?>.broadcast();
   final _sdk = CoinbaseWalletSDK.shared;
 
-  bool _configured = false;
   String? _address;
 
   @override
@@ -69,19 +69,45 @@ class CoinbaseWalletConnector implements WalletConnector {
   @override
   String? get chain => _address == null ? null : 'eip155:$chainId';
 
+  /// Configured once per process, not once per connector.
+  ///
+  /// Their SDK is a singleton behind a platform channel and throws on a
+  /// second configure. The picker builds a fresh connector for every
+  /// attempt, so an instance flag guards nothing: the second attempt is a
+  /// new object in front of the same SDK, which is what turned "cancel and
+  /// try again" into a PlatformException.
+  static Future<void>? _ready;
+
   /// Configures their SDK, once. Safe to call repeatedly.
   Future<void> initialize() async {
-    if (_configured) return;
-    await _sdk.configure(
-      Configuration(
-        ios: IOSConfiguration(
-          host: Uri.parse('cbwallet://wsegue'),
-          callback: callback,
+    try {
+      await (_ready ??= _configure());
+    } on Object {
+      // A failed configure is not remembered: the next attempt should get
+      // to try rather than replay the same error out of a cache forever.
+      _ready = null;
+      rethrow;
+    }
+  }
+
+  Future<void> _configure() async {
+    try {
+      await _sdk.configure(
+        Configuration(
+          ios: IOSConfiguration(
+            host: Uri.parse('cbwallet://wsegue'),
+            callback: callback,
+          ),
+          android: AndroidConfiguration(domain: callback),
         ),
-        android: AndroidConfiguration(domain: callback),
-      ),
-    );
-    _configured = true;
+      );
+    } on PlatformException catch (e) {
+      // Already configured is the state being asked for, so it is not a
+      // failure: a host app that set their SDK up itself gets to keep its
+      // own callback, and this connector does not fight it.
+      final already = e.message?.contains('only once') ?? false;
+      if (!already) rethrow;
+    }
   }
 
   /// Whether the wallet is on this phone, as their SDK reports it. More
@@ -124,7 +150,7 @@ class CoinbaseWalletConnector implements WalletConnector {
 
   @override
   Future<void> disconnect() async {
-    if (_configured) {
+    if (_ready != null) {
       try {
         await _sdk.resetSession();
       } on Object {

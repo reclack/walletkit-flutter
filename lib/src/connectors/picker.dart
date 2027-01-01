@@ -266,12 +266,14 @@ class _AllState extends State<_All> {
               .where((w) => w.name.toLowerCase().contains(query))
               .toList(growable: false);
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(palette.radius + 8),
-        ),
+    // Material, not a DecoratedBox: a ListTile paints its background and its
+    // ink on the nearest Material ancestor, and asserts when a coloured box
+    // sits in between. In debug that assert throws inside the tile's build,
+    // so the rows come out as error boxes and a tap on one reaches nothing.
+    return Material(
+      color: palette.surface,
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(palette.radius + 8),
       ),
       child: SafeArea(
         top: false,
@@ -457,12 +459,14 @@ class _Surface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(palette.radius + 8),
-        ),
+    // Material, not a DecoratedBox: a ListTile paints its background and its
+    // ink on the nearest Material ancestor, and asserts when a coloured box
+    // sits in between. In debug that assert throws inside the tile's build,
+    // so the rows come out as error boxes and a tap on one reaches nothing.
+    return Material(
+      color: palette.surface,
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(palette.radius + 8),
       ),
       child: SafeArea(
         top: false,

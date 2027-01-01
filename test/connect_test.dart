@@ -13,7 +13,10 @@ class FakeWallet implements WalletConnector {
   String? get address => '0x1111111111111111111111111111111111111111';
 
   @override
-  int? get chainId => 8453;
+  String? get chain => 'eip155:8453';
+
+  @override
+  ChainFamily get family => ChainFamily.evm;
 
   @override
   String get name => 'Test Wallet';
@@ -22,7 +25,7 @@ class FakeWallet implements WalletConnector {
   Stream<WalletConnection?> get connections => const Stream.empty();
 
   @override
-  Future<WalletConnection> connect() async {
+  Future<WalletConnection> connect({bool fresh = false}) async {
     if (rejects) {
       throw const WalletKitException(
         WalletKitReason.walletRejected,
@@ -31,7 +34,7 @@ class FakeWallet implements WalletConnector {
     }
     return const WalletConnection(
       address: '0x1111111111111111111111111111111111111111',
-      chainId: 8453,
+      chain: 'eip155:8453',
       connector: 'Test Wallet',
     );
   }
@@ -66,6 +69,46 @@ class FakeWallet implements WalletConnector {
 }
 
 void main() {
+  group('solana', () {
+    test('a CAIP-2 chain has no numeric id', () {
+      const connection = WalletConnection(
+        address: '11111111111111111111111111111111',
+        chain: 'solana:mainnet',
+        family: ChainFamily.svm,
+        connector: 'Phantom',
+      );
+
+      // The whole reason chain became a string: there is no number here to
+      // hold, and a zero would read as a chain.
+      expect(connection.chainId, isNull);
+      expect(connection.chain, 'solana:mainnet');
+    });
+
+    test('an EVM chain still reads as a number', () {
+      const connection = WalletConnection(
+        address: '0x1111111111111111111111111111111111111111',
+        chain: 'eip155:8453',
+        connector: 'MetaMask',
+      );
+
+      expect(connection.chainId, 8453);
+    });
+
+    test('base58 round trips, and refuses what is not', () {
+      // A leading zero byte is a '1', and three of them are three: the
+      // off-by-one here would make every address one byte too long.
+      expect(encodeBase58([0, 0, 0]), '111');
+      expect(decodeBase58('111'), [0, 0, 0]);
+      expect(
+        encodeBase58(decodeBase58('2NEpo7TZRRrLZSi2U')!),
+        '2NEpo7TZRRrLZSi2U',
+      );
+      expect(decodeBase58('0OIl'), isNull);
+      expect(isSolanaAddress('11111111111111111111111111111111'), isTrue);
+      expect(isSolanaAddress('too short'), isFalse);
+    });
+  });
+
   test('a family knows its namespace', () {
     expect(ChainFamily.evm.namespace, 'eip155');
     expect(ChainFamily.svm.namespace, 'solana');

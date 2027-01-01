@@ -53,13 +53,17 @@ class ReclackConnector implements WalletConnector {
   String? get address => _inner.address;
 
   @override
-  int? get chainId => _inner.chainId;
+  String? get chain => _inner.chain;
+
+  @override
+  ChainFamily get family => _inner.family;
 
   @override
   Stream<WalletConnection?> get connections => _inner.connections;
 
   @override
-  Future<WalletConnection> connect() => _inner.connect();
+  Future<WalletConnection> connect({bool fresh = false}) =>
+      _inner.connect(fresh: fresh);
 
   @override
   Future<void> disconnect() => _inner.disconnect();

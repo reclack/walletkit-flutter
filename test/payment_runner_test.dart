@@ -17,7 +17,10 @@ class FakeWallet implements WalletConnector {
   String? get address => '0x4444444444444444444444444444444444444444';
 
   @override
-  int? get chainId => 8453;
+  String? get chain => 'eip155:8453';
+
+  @override
+  ChainFamily get family => ChainFamily.evm;
 
   @override
   String get name => 'MetaMask';
@@ -45,7 +48,8 @@ class FakeWallet implements WalletConnector {
   }
 
   @override
-  Future<WalletConnection> connect() async => throw UnimplementedError();
+  Future<WalletConnection> connect({bool fresh = false}) async =>
+      throw UnimplementedError();
 
   @override
   Future<void> disconnect() async {}

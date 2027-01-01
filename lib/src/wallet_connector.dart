@@ -2,7 +2,6 @@ import 'chain/abi.dart';
 import 'connect_request.dart';
 import 'errors.dart';
 
-
 /// A wallet this package can ask for a signature.
 ///
 /// An interface rather than a Reown type so the engine half of this package
@@ -12,8 +11,15 @@ abstract class WalletConnector {
   /// The connected address, lowercased, or null when nothing is connected.
   String? get address;
 
-  /// The chain the wallet is on, as a decimal id, or null when disconnected.
-  int? get chainId;
+  /// The chain the wallet is on, as a CAIP-2 id ("eip155:8453",
+  /// "solana:mainnet"), or null when disconnected.
+  ///
+  /// A string rather than a number because not every chain has a numeric id:
+  /// Solana names its clusters, and an int cannot hold one.
+  String? get chain;
+
+  /// Which address shape this connector speaks.
+  ChainFamily get family;
 
   /// How the wallet named itself, for the person's recognition. Never used to
   /// decide anything.
@@ -24,7 +30,11 @@ abstract class WalletConnector {
   Stream<WalletConnection?> get connections;
 
   /// Opens the wallet picker and waits for a choice.
-  Future<WalletConnection> connect();
+  /// Opens the picker and returns what was chosen.
+  ///
+  /// [fresh] drops the session in hand first, so somebody adding a second
+  /// wallet gets the picker rather than the one they are already on.
+  Future<WalletConnection> connect({bool fresh = false});
 
   /// Ends the wallet session. Does not end the Reclack session: signing out is
   /// a separate call, because a disconnected wallet is still a proved one.
@@ -64,13 +74,21 @@ abstract class WalletConnector {
 class WalletConnection {
   const WalletConnection({
     required this.address,
-    required this.chainId,
+    required this.chain,
     required this.connector,
+    this.family = ChainFamily.evm,
   });
 
   final String address;
-  final int chainId;
+
+  /// CAIP-2, as "eip155:8453" or "solana:mainnet".
+  final String chain;
+  final ChainFamily family;
   final String connector;
+
+  /// The numeric chain id where there is one, else null.
+  int? get chainId =>
+      family == ChainFamily.evm ? int.tryParse(chain.split(':').last) : null;
 
   /// 0x1234…abcd.
   String get short => address.length <= 10
@@ -99,6 +117,10 @@ class WalletAppIdentity {
 
   /// Where a wallet sends the person back to, as "reclack://".
   final String nativeScheme;
+
+  /// The same hand-back, as an https link the app claims. Must be a path the
+  /// host's apple-app-site-association and assetlinks.json cover, or the
+  /// link opens a browser instead of the app.
   final String universalLink;
 }
 
@@ -109,6 +131,17 @@ class WalletAppIdentity {
 /// putting it here means the logic is testable against a fake wallet rather
 /// than only against a real one.
 extension WalletConnectorConnect on WalletConnector {
+  /// The numeric chain id where the family has one. Null on Solana, which
+  /// is the whole reason [chain] is a string.
+  ///
+  /// Derived rather than declared: there is one right way to read a CAIP-2
+  /// id, and a connector should not get to disagree with it.
+  int? get chainId {
+    final value = chain;
+    if (value == null || family != ChainFamily.evm) return null;
+    return int.tryParse(value.split(':').last);
+  }
+
   /// Opens the picker and reports what happened, the way the browser
   /// package's component does.
   ///
@@ -125,9 +158,9 @@ extension WalletConnectorConnect on WalletConnector {
       final connection = await connect();
       final result = ConnectResult(
         address: connection.address,
-        chainId: connection.chainId,
+        chainId: connection.chainId ?? 0,
         connector: connection.connector,
-        family: request.family,
+        family: connection.family,
         balances: await balancesOf(connection.address, request),
       );
       onConnect?.call(result);

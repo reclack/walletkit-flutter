@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:reown_appkit/reown_appkit.dart';
 
+import '../chain/base58.dart';
+import '../connect_request.dart';
 import '../errors.dart';
 import '../wallet_connector.dart';
 
@@ -38,6 +41,13 @@ class ReownWalletConnector implements WalletConnector {
 
   final String namespace;
 
+  /// How long a wallet has to answer a signature request.
+  ///
+  /// Generous: somebody may unlock their phone, find the wallet and read the
+  /// message. Not unbounded, because the one thing worse than a refusal is a
+  /// spinner that never ends.
+  static const signTimeout = Duration(minutes: 2);
+
   ReownAppKitModal? _modal;
   final _connections = StreamController<WalletConnection?>.broadcast();
 
@@ -50,16 +60,26 @@ class ReownWalletConnector implements WalletConnector {
   @override
   String? get address {
     final value = _modal?.session?.getAddress(namespace);
-    return value?.toLowerCase();
+    if (value == null) return null;
+    // Lowercased on EVM, where hex is case-insensitive and comparing two
+    // spellings of one address is a bug waiting to happen. Left alone on
+    // Solana, where base58 IS case sensitive and lowercasing names a
+    // different account.
+    return family == ChainFamily.evm ? value.toLowerCase() : value;
   }
 
   @override
-  int? get chainId {
+  ChainFamily get family => namespace == ChainFamily.svm.namespace
+      ? ChainFamily.svm
+      : ChainFamily.evm;
+
+  @override
+  String? get chain {
     final raw = _modal?.selectedChain?.chainId ?? _modal?.session?.chainId;
     if (raw == null || raw.isEmpty) return null;
-    // AppKit reports CAIP-2 ("eip155:8453") on some services and a bare id on
-    // others, so the tail is what gets parsed either way.
-    return int.tryParse(raw.split(':').last);
+    // AppKit reports CAIP-2 ("eip155:8453") on some services and a bare id
+    // on others, so a bare one is given its namespace back here.
+    return raw.contains(':') ? raw : '$namespace:$raw';
   }
 
   /// Starts AppKit. Call once, before anything else, with the app running: it
@@ -105,9 +125,13 @@ class ReownWalletConnector implements WalletConnector {
   }
 
   @override
-  Future<WalletConnection> connect() async {
+  Future<WalletConnection> connect({bool fresh = false}) async {
     await initialize();
-    if (address != null) return _current()!;
+    if (!fresh && address != null) return _current()!;
+
+    // Asked for a different wallet: the session in hand has to go, or the
+    // picker is skipped and the same wallet answers again.
+    if (fresh && address != null) await disconnect();
 
     final connected = Completer<WalletConnection>();
     void onConnect(ModalConnect? _) {
@@ -197,7 +221,7 @@ class ReownWalletConnector implements WalletConnector {
   @override
   Future<String> signPersonalMessage(String message) async {
     await initialize();
-    await ensureChain();
+    if (family == ChainFamily.evm) await ensureChain();
     final from = address;
     final session = modal.session;
     if (from == null || session == null) {
@@ -207,18 +231,49 @@ class ReownWalletConnector implements WalletConnector {
       );
     }
 
+    // The two families ask differently and answer differently. EVM signs
+    // the text with personal_sign and returns hex; Solana takes the message
+    // base58-encoded and returns a base58 signature inside an object.
+    final request = family == ChainFamily.svm
+        ? SessionRequestParams(
+            method: 'solana_signMessage',
+            params: {
+              'message': encodeBase58(utf8.encode(message)),
+              'pubkey': from,
+            },
+          )
+        : SessionRequestParams(
+            method: 'personal_sign',
+            // Order is message first, address second. Reversed, a wallet
+            // signs the address and the engine recovers somebody else.
+            params: [message, from],
+          );
+
     try {
-      final signature = await modal.request(
-        topic: session.topic,
-        chainId: modal.selectedChain?.chainId ?? session.chainId,
-        request: SessionRequestParams(
-          method: 'personal_sign',
-          // Order is message first, address second. Reversed, a wallet signs
-          // the address and the engine recovers somebody else.
-          params: [message, from],
-        ),
-      );
-      if (signature is! String || signature.isEmpty) {
+      // Bounded, because a wallet that never answers is the one failure a
+      // person cannot tell from a slow one: the prompt was approved over
+      // there and this side waits forever.
+      final answer = await modal
+          .request(
+            topic: session.topic,
+            chainId: modal.selectedChain?.chainId ?? session.chainId,
+            request: request,
+          )
+          .timeout(
+            signTimeout,
+            onTimeout: () => throw const WalletKitException(
+              WalletKitReason.walletRejected,
+              'Your wallet did not answer. Open it and try again.',
+            ),
+          );
+
+      final signature = switch (answer) {
+        final String value => value,
+        // Phantom and most Solana wallets answer {"signature": "..."}.
+        final Map<dynamic, dynamic> map => map['signature'] as String? ?? '',
+        _ => '',
+      };
+      if (signature.isEmpty) {
         throw WalletKitException(
           WalletKitReason.walletRejected,
           'The wallet returned no signature.',
@@ -241,6 +296,12 @@ class ReownWalletConnector implements WalletConnector {
     required String data,
     String? value,
   }) async {
+    if (family != ChainFamily.evm) {
+      throw const WalletKitException(
+        WalletKitReason.unsupported,
+        'Paying from this chain is not supported yet.',
+      );
+    }
     await initialize();
     await ensureChain();
     final from = address;
@@ -332,8 +393,14 @@ class ReownWalletConnector implements WalletConnector {
 
   WalletConnection? _current() {
     final a = address;
-    if (a == null) return null;
-    return WalletConnection(address: a, chainId: chainId ?? 0, connector: name);
+    final c = chain;
+    if (a == null || c == null) return null;
+    return WalletConnection(
+      address: a,
+      chain: c,
+      family: family,
+      connector: name,
+    );
   }
 
   void _onConnect(ModalConnect? _) => _connections.add(_current());

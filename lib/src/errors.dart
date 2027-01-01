@@ -35,6 +35,10 @@ enum WalletKitReason {
   /// The wallet is on a chain this app does not use, and did not switch.
   wrongChain,
 
+  /// The chain this wallet is on cannot do what was asked. Connecting and
+  /// signing in work on every family; paying does not yet.
+  unsupported,
+
   /// Billing has not shipped the endpoint this call needs. Not a failure the
   /// person caused, and not one retrying fixes.
   contractMissing,

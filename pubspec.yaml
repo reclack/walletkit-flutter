@@ -15,8 +15,17 @@ dependencies:
   dio: ^5.9.0
   flutter_secure_storage: ^10.3.4
   reown_appkit: ^1.9.2
+  pinenacl: ^0.6.0
+  cryptography: ^2.9.0
+  coinbase_wallet_sdk: ^1.0.10
+  reown_sign: ^1.4.3
+  reown_core: ^1.5.3
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+
+flutter:
+  assets:
+    - assets/wallets/

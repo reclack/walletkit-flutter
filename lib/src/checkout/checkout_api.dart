@@ -54,7 +54,8 @@ class CheckoutApi {
 
   /// Where the hosted checkout for this reference is.
   String url(String reference, {WalletKitTheme? theme}) {
-    final base = '${_origin.replaceAll(RegExp(r"/$"), "")}'
+    final base =
+        '${_origin.replaceAll(RegExp(r"/$"), "")}'
         '/${Uri.encodeComponent(reference)}';
     // The only thing a redirect can carry: there is no frame to send an init
     // message to, so the palette travels in the address.

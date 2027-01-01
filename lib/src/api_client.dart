@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'errors.dart';
 import 'models/models.dart';
@@ -37,15 +38,29 @@ class ReclackClient {
                validateStatus: (s) => s != null && s < 500,
              ),
            ) {
-    if (deviceName != null && deviceName.isNotEmpty) {
-      // What the session list calls this phone. Sent rather than derived
-      // from the user agent, which on a phone says the HTTP library's name
-      // and nothing a person would recognise.
-      _dio.options.headers['Reclack-Device'] = deviceName;
-    }
-    if (appName != null && appName.isNotEmpty) {
-      _dio.options.headers['Reclack-Client'] = appName;
-    }
+    // What the session list calls this phone. Sent rather than derived
+    // from the user agent, which on a phone says the HTTP library's name
+    // and nothing a person would recognise.
+    final device = headerSafe(deviceName);
+    if (device != null) _dio.options.headers['Reclack-Device'] = device;
+
+    final client = headerSafe(appName);
+    if (client != null) _dio.options.headers['Reclack-Client'] = client;
+  }
+
+  /// A header value, or null where nothing usable is left.
+  ///
+  /// Header values are ASCII. Both of these are labels written for a person
+  /// to read, and an app is free to build one out of anything: a single
+  /// typographic character makes every request throw before it is sent,
+  /// which reaches the person as the whole service being unreachable.
+  @visibleForTesting
+  static String? headerSafe(String? value) {
+    if (value == null) return null;
+    final clean = String.fromCharCodes(
+      value.runes.map((r) => r >= 0x20 && r < 0x7F ? r : 0x20),
+    ).replaceAll(RegExp(r'\s+'), ' ').trim();
+    return clean.isEmpty ? null : clean;
   }
 
   final Dio _dio;
